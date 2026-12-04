@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { canManageTenant, deny, getCaller } from "../_shared/auth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -23,6 +24,8 @@ Deno.serve(async (req) => {
   }
 
   try {
+    const caller = await getCaller(req);
+    if (!caller) return deny(401, corsHeaders);
     const { supplier_id, tenant_id, period_start, period_end, generated_by } = await req.json();
 
     if (!supplier_id || !tenant_id || !period_start || !period_end) {
@@ -31,6 +34,11 @@ Deno.serve(async (req) => {
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
+
+    if (!(await canManageTenant(caller, tenant_id))) return deny(403, corsHeaders);
+
+    // Quem gerou o relatório vem da sessão, não do corpo da requisição.
+    const generatedBy = caller.kind === "user" ? caller.userId : (generated_by ?? null);
 
     const supabase = createClient(
       Deno.env.get("SUPABASE_URL")!,
@@ -147,7 +155,7 @@ Deno.serve(async (req) => {
         supplier_id,
         period_start,
         period_end,
-        generated_by: generated_by ?? null,
+        generated_by: generatedBy,
         report,
         file_url: fileUrl,
         checksum,

@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { canManageTenant, deny, getCaller } from "../_shared/auth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -12,6 +13,8 @@ Deno.serve(async (req) => {
   }
 
   try {
+    const caller = await getCaller(req);
+    if (!caller) return deny(401, corsHeaders);
     const { supplier_id, external_code, external_codes } = await req.json();
 
     if (!supplier_id) {
@@ -33,6 +36,14 @@ Deno.serve(async (req) => {
       Deno.env.get("SUPABASE_URL")!,
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!
     );
+
+    // O fornecedor precisa pertencer a uma empresa que o usuário administra.
+    const { data: supplierRow } = await supabase
+      .from("supplier_providers")
+      .select("tenant_id")
+      .eq("id", supplier_id)
+      .maybeSingle();
+    if (!(await canManageTenant(caller, supplierRow?.tenant_id))) return deny(403, corsHeaders);
 
     const { data: mappings, error } = await supabase
       .from("supplier_error_map")

@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { canManageTenant, deny, getCaller } from "../_shared/auth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -14,6 +15,8 @@ Deno.serve(async (req) => {
   }
 
   try {
+    const caller = await getCaller(req);
+    if (!caller) return deny(401, corsHeaders);
     const { connector_id } = await req.json();
     if (!connector_id) {
       return new Response(JSON.stringify({ error: "connector_id required" }), {
@@ -30,7 +33,7 @@ Deno.serve(async (req) => {
     // Fetch connector config
     const { data: connector, error: connErr } = await supabase
       .from("connectors")
-      .select("id, config, connector_secrets(encrypted_secrets)")
+      .select("id, tenant_id, config, connector_secrets(encrypted_secrets)")
       .eq("id", connector_id)
       .single();
 
@@ -40,6 +43,8 @@ Deno.serve(async (req) => {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
+
+    if (!(await canManageTenant(caller, connector.tenant_id))) return deny(403, corsHeaders);
 
     const config = connector.config as Record<string, unknown> | null;
     const secrets = connector.connector_secrets?.encrypted_secrets as Record<string, string> | null;

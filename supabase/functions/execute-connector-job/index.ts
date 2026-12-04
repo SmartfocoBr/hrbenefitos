@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { canManageTenant, deny, getCaller } from "../_shared/auth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -34,6 +35,8 @@ Deno.serve(async (req) => {
   }
 
   try {
+    const caller = await getCaller(req);
+    if (!caller) return deny(401, corsHeaders);
     const { execution_id } = await req.json();
     if (!execution_id) {
       return new Response(JSON.stringify({ error: "execution_id required" }), {
@@ -60,6 +63,8 @@ Deno.serve(async (req) => {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
+
+    if (!(await canManageTenant(caller, execution.tenant_id))) return deny(403, corsHeaders);
 
     const connector = execution.connectors;
     const config = connector?.config as Record<string, unknown> | null;

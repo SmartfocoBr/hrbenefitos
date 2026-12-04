@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { canManageTenant, deny, getCaller } from "../_shared/auth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -14,6 +15,8 @@ Deno.serve(async (req) => {
   }
 
   try {
+    const caller = await getCaller(req);
+    if (!caller) return deny(401, corsHeaders);
     const { supplier_id, tenant_id } = await req.json();
     if (!supplier_id || !tenant_id) {
       return new Response(JSON.stringify({ error: "supplier_id and tenant_id required" }), {
@@ -21,6 +24,8 @@ Deno.serve(async (req) => {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
+
+    if (!(await canManageTenant(caller, tenant_id))) return deny(403, corsHeaders);
 
     const supabase = createClient(
       Deno.env.get("SUPABASE_URL")!,
