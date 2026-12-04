@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { deny, getCaller } from "../_shared/auth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -13,12 +14,17 @@ serve(async (req: Request) => {
   }
 
   try {
+    const caller = await getCaller(req);
+    if (!caller) return deny(401, corsHeaders);
     const url = Deno.env.get("SUPABASE_URL");
     const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     if (!url || !serviceKey) throw new Error("Missing Supabase credentials");
 
     const supabase = createClient(url, serviceKey);
     const { user_id, email } = await req.json();
+
+    // Um usuário só pode criar o próprio perfil.
+    if (caller.kind === "user" && caller.userId !== user_id) return deny(403, corsHeaders);
 
     if (!user_id) {
       return new Response(JSON.stringify({ error: "Missing user_id" }), {
